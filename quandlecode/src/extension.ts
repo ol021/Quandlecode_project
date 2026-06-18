@@ -1,167 +1,184 @@
-// The module 'vscode' contains the VS Code extensibility API
-// Import the module and reference it with the alias vscode in your code below
 import * as vscode from 'vscode';
-import Parser from 'tree-sitter';
-import Python from 'tree-sitter-python';
+import * as Parser from 'web-tree-sitter';
 
-const parser = new Parser();
-// parser.setLanguage(Python as unknown as Parser.Language);
+let parser: Parser.Parser;
 
-// This method is called when your extension is activated
-// Your extension is activated the very first time the command is executed
-export function activate(context: vscode.ExtensionContext) {
+console.log("parser created");
 
-	// // Use the console to output diagnostic information (console.log) and errors (console.error)
-	// // This line of code will only be executed once when your extension is activated
-	// console.log('Congratulations, your extension "quandlecode" is now active!');
+//parser.setLanguage(
+	//Python as unknown as Parser.Language
+//);
 
-	// // The command has been defined in the package.json file
-	// // Now provide the implementation of the command with registerCommand
-	// // The commandId parameter must match the command field in package.json
-	// const disposable = vscode.commands.registerCommand('quandlecode.helloWorld', () => {
-	// 	// The code you place here will be executed every time your command is executed
-	// 	// Display a message box to the user
-	// 	vscode.window.showInformationMessage('Hello World from QuandleCode!');
-	// });
+async function initializeParser() {
+
+	console.log("before init");
+
+	await Parser.Parser.init();
+
+	console.log(Object.keys(Parser));
+
+	console.log("after init");
+
+	parser = new Parser.Parser();
+
+	console.log("parser created");
+}
+
+export function activate(
+	context: vscode.ExtensionContext
+) {
 
 	console.log("QUANDLECODE ACTIVATED");
-	
-	const disposable = vscode.commands.registerCommand(
-		'quandlecode.openFlowchart',
-		() => {
 
-			// Remember the editor that was open
-			const editor = vscode.window.activeTextEditor;
+	const disposable =
+		vscode.commands.registerCommand(
+			'quandlecode.openFlowchart',
+			async () => {
 
-			const panel = vscode.window.createWebviewPanel(
-				'flowchart',
-				'QuandleCode',
-				vscode.ViewColumn.Beside,
-				{
-					enableScripts: true
-				}
-			);
+				await initializeParser();
 
-			panel.webview.html = getWebviewContent();
+				console.log("Parser ready");
 
-			panel.webview.onDidReceiveMessage(
-				async (message) => {
-					
-					console.log("MESSAGE RECEIVED", message);
+				const panel =
+					vscode.window.createWebviewPanel(
+						'flowchart',
+						'QuandleCode',
+						vscode.ViewColumn.Beside,
+						{
+							enableScripts: true
+						}
+					);
 
-					if(message.type !== "insertText"){
-						return;
-					}
-		
-					if(!editor){
-						vscode.window.showErrorMessage(
-							"No editor was open when QuandleCode started."
-						);
-						return;
-					}
+				panel.webview.html =
+					getWebviewContent();
 
-					const document = editor.document;
+				// Parse immediately
+				updateParseTree(panel);
 
-					// last position in file
-					const end =
-						document.lineAt(
-							document.lineCount - 1
-						).range.end;
-		
-					await editor.edit(editBuilder => {
-		
-						editBuilder.insert(
-							end,
-							"\n// Inserted by QuandleCode\n"
-						);
-		
-					});
+				// Re-parse whenever file changes
+				const changeListener =
+					vscode.workspace.onDidChangeTextDocument(
+						() => {
 
-					console.log("Text inserted");
+							updateParseTree(panel);
 
-					// await editor.edit(editBuilder => {
+						}
+					);
 
-					// 	editBuilder.replace(
-					// 		editor.selection,
-					// 		"REPLACED"
-					// 	);
-			
-					// });
-			
-					// console.log("Text replaced");
-				}
-				
-			);
+				// Clean up
+				panel.onDidDispose(() => {
 
-			if (editor) {
-				panel.webview.postMessage({
-					type: "codeUpdate",
-					code: editor.document.getText()
+					changeListener.dispose();
+
 				});
 			}
+		);
 
-			// Listen for future edits
-			const changeListener =
-				vscode.workspace.onDidChangeTextDocument(event => {
-
-					if(
-						editor &&
-						event.document.uri.toString() ===
-						editor.document.uri.toString()
-					){
-						panel.webview.postMessage({
-							type: "codeUpdate",
-							code: event.document.getText()
-						});
-					}
-
-				});
-
-			// Clean up when panel closes
-			panel.onDidDispose(() => {
-				changeListener.dispose();
-			});
-		}
+	context.subscriptions.push(
+		disposable
 	);
+}
 
-	context.subscriptions.push(disposable);
+function updateParseTree(
+	panel: vscode.WebviewPanel
+){
+
+	// const editor =
+	// 	vscode.window.activeTextEditor;
+
+	// if(!editor){
+	// 	return;
+	// }
+
+	// try{
+
+	// 	const sourceCode =
+	// 		editor.document.getText();
+
+	// 	const tree =
+	// 		parser.parse(sourceCode);
+
+	// 	panel.webview.postMessage({
+	// 		type: "treeUpdate",
+	// 		tree: tree.rootNode.toString()
+	// 	});
+
+	// }
+	// catch(error){
+
+	// 	panel.webview.postMessage({
+	// 		type: "treeUpdate",
+	// 		tree: String(error)
+	// 	});
+
+	// }
+	panel.webview.postMessage({
+		type: "treeUpdate",
+		tree: "Web Tree-sitter loaded successfully"
+	});
 }
 
 function getWebviewContent(): string {
 
 	return `
-	<h1>QuandleCode</h1>
+	<!DOCTYPE html>
+	<html>
 
-	<button id="testBtn">
-    	Add Text
-	</button>
+	<head>
+		<meta charset="UTF-8">
 
-	<pre id="code">Open a file...</pre>
+		<style>
+			body{
+				font-family:sans-serif;
+				padding:20px;
+			}
 
-	<script>
+			pre{
+				border:1px solid #ccc;
+				padding:10px;
+				white-space:pre-wrap;
+				overflow:auto;
+			}
+		</style>
+	</head>
 
-		const vscode = acquireVsCodeApi();
+	<body>
 
-		document
-			.getElementById("testBtn")
-			.addEventListener("click", () => {
+		<h1>QuandleCode</h1>
 
-				console.log("BUTTON CLICKED");
+		<h3>Python Parse Tree</h3>
 
-				vscode.postMessage({
-					type: "insertText"
-				});
+		<pre id="tree">
+Open a Python file...
+		</pre>
 
-			});
+		<script>
 
-		window.addEventListener("message", event => {
-			document.getElementById("code").textContent =
-				event.data.code;
-		});
-	</script>
+			window.addEventListener(
+				"message",
+				event => {
+
+					const msg =
+						event.data;
+
+					if(
+						msg.type ===
+						"treeUpdate"
+					){
+
+						document
+							.getElementById("tree").textContent =
+								msg.tree;
+
+					}
+				}
+			);
+
+		</script>
+
+	</body>
+	</html>
 	`;
 }
 
-// This method is called when your extension is deactivated
 export function deactivate() {}
-
