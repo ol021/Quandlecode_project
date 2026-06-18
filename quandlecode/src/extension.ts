@@ -4,7 +4,7 @@ import * as vscode from 'vscode';
 import Parser from 'tree-sitter';
 import Python from 'tree-sitter-python';
 
-const parser = new Parser();
+//const parser = new Parser();
 // parser.setLanguage(Python as unknown as Parser.Language);
 
 // This method is called when your extension is activated
@@ -49,46 +49,106 @@ export function activate(context: vscode.ExtensionContext) {
 					
 					console.log("MESSAGE RECEIVED", message);
 
-					if(message.type !== "insertText"){
+					if(message.type === "insertText"){
+		
+						if(!editor){
+							vscode.window.showErrorMessage(
+								"No editor was open when QuandleCode started."
+							);
+							return;
+						}
+
+						const document = editor.document;
+
+						// last position in file
+						const end =
+							document.lineAt(
+								document.lineCount - 1
+							).range.end;
+			
+						await editor.edit(editBuilder => {
+			
+							editBuilder.insert(
+								end,
+								"\n// Inserted by QuandleCode\n"
+							);
+			
+						});
+
+						console.log("Text inserted");
+
+						// await editor.edit(editBuilder => {
+
+						// 	editBuilder.replace(
+						// 		editor.selection,
+						// 		"REPLACED"
+						// 	);
+				
+						// });
+				
+						// console.log("Text replaced");
+
 						return;
 					}
-		
-					if(!editor){
-						vscode.window.showErrorMessage(
-							"No editor was open when QuandleCode started."
+
+					if(message.type === "swapSelections"){
+
+						if(!editor){
+							vscode.window.showErrorMessage(
+								"No editor was open when QuandleCode started."
+							);
+							return;
+						}
+					
+						const selections =
+							editor.selections;
+					
+						if(selections.length !== 2){
+					
+							vscode.window.showErrorMessage(
+								"Select exactly two regions."
+							);
+					
+							return;
+						}
+					
+						let first =
+							selections[0];
+					
+						let second =
+							selections[1];
+					
+						if(first.start.isAfter(second.start)){
+							[first, second] =
+								[second, first];
+						}
+					
+						const firstText =
+							editor.document.getText(first);
+					
+						const secondText =
+							editor.document.getText(second);
+					
+						await editor.edit(editBuilder => {
+					
+							editBuilder.replace(
+								second,
+								firstText
+							);
+					
+							editBuilder.replace(
+								first,
+								secondText
+							);
+					
+						});
+					
+						console.log(
+							"Selections swapped"
 						);
+					
 						return;
 					}
-
-					const document = editor.document;
-
-					// last position in file
-					const end =
-						document.lineAt(
-							document.lineCount - 1
-						).range.end;
-		
-					await editor.edit(editBuilder => {
-		
-						editBuilder.insert(
-							end,
-							"\n// Inserted by QuandleCode\n"
-						);
-		
-					});
-
-					console.log("Text inserted");
-
-					// await editor.edit(editBuilder => {
-
-					// 	editBuilder.replace(
-					// 		editor.selection,
-					// 		"REPLACED"
-					// 	);
-			
-					// });
-			
-					// console.log("Text replaced");
 				}
 				
 			);
@@ -136,6 +196,10 @@ function getWebviewContent(): string {
     	Add Text
 	</button>
 
+	<button id="swapBtn">
+		Swap Selections
+	</button>
+
 	<pre id="code">Open a file...</pre>
 
 	<script>
@@ -150,6 +214,16 @@ function getWebviewContent(): string {
 
 				vscode.postMessage({
 					type: "insertText"
+				});
+
+			});
+
+		document
+			.getElementById("swapBtn")
+			.addEventListener("click", () => {
+
+				vscode.postMessage({
+					type: "swapSelections"
 				});
 
 			});
