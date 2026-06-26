@@ -159,6 +159,15 @@ export function activate(context: vscode.ExtensionContext) {
 				});
 			}
 
+			if(editor){
+
+				updateCurrentScope(
+					panel,
+					editor
+				);
+			
+			}
+
 			// Listen for future edits
 			const changeListener =
 				vscode.workspace.onDidChangeTextDocument(event => {
@@ -172,18 +181,169 @@ export function activate(context: vscode.ExtensionContext) {
 							type: "codeUpdate",
 							code: event.document.getText()
 						});
+
+						updateCurrentScope(
+							panel,
+							editor
+						);
 					}
 
 				});
 
+				const selectionListener =
+					vscode.window.onDidChangeTextEditorSelection(event => {
+
+						if(
+							editor &&
+							event.textEditor.document.uri.toString() ===
+							editor.document.uri.toString()
+						){
+
+							updateCurrentScope(
+								panel,
+								event.textEditor
+							);
+
+						}
+
+					});
+
 			// Clean up when panel closes
 			panel.onDidDispose(() => {
 				changeListener.dispose();
+				selectionListener.dispose();
 			});
 		}
 	);
 
 	context.subscriptions.push(disposable);
+}
+
+function updateCurrentScope(
+	panel: vscode.WebviewPanel,
+	editor: vscode.TextEditor
+){
+
+	const text =
+		editor.document.getText();
+
+	const cursorOffset =
+		editor.document.offsetAt(
+			editor.selection.active
+		);
+
+	//----------------------
+	// Find opening brace
+	//----------------------
+
+	let depth = 0;
+	let openBrace = -1;
+
+	for(
+		let i = cursorOffset;
+		i >= 0;
+		i--
+	){
+
+		if(text[i] === '}'){
+			depth++;
+		}
+
+		else if(text[i] === '{'){
+
+			if(depth === 0){
+				openBrace = i;
+				break;
+			}
+
+			depth--;
+		}
+	}
+
+	if(openBrace === -1){
+
+		panel.webview.postMessage({
+			type: "scopeUpdate",
+			header: "",
+			scope: "No current scope"
+		});
+
+		return;
+	}
+
+	//-------------------------------
+	// Find matching closing brace
+	//-------------------------------
+
+	depth = 0;
+
+	let closeBrace = -1;
+
+	for(
+		let i = openBrace;
+		i < text.length;
+		i++
+	){
+
+		if(text[i] === '{'){
+			depth++;
+		}
+
+		else if(text[i] === '}'){
+
+			depth--;
+
+			if(depth === 0){
+
+				closeBrace = i;
+				break;
+
+			}
+		}
+	}
+
+	if(closeBrace === -1){
+		return;
+	}
+
+	//---------------------------
+	// Find scope header
+	//---------------------------
+
+	let lineStart = openBrace;
+
+	while(
+		lineStart > 0 &&
+		text[lineStart] !== '\n'
+	){
+		lineStart--;
+	}
+
+	if(text[lineStart] === '\n'){
+		lineStart++;
+	}
+
+	const header =
+		text.substring(
+			lineStart,
+			openBrace
+		).trim();
+
+	const scope =
+		text.substring(
+			openBrace,
+			closeBrace + 1
+		);
+
+	panel.webview.postMessage({
+
+		type: "scopeUpdate",
+
+		header,
+
+		scope
+
+	});
 }
 
 function getWebviewContent(): string {
@@ -199,7 +359,23 @@ function getWebviewContent(): string {
 		Swap Selections
 	</button>
 
-	<pre id="code">Open a file...</pre>
+	<h3>Current Scope</h3>
+
+	<b id="scopeHeader">
+	No scope
+	</b>
+
+	<pre id="scope">
+	Move the cursor inside a block...
+	</pre>
+
+	<hr>
+
+	<h3>Current File</h3>
+
+	<pre id="code">
+	Open a file...
+	</pre>
 
 	<script>
 
@@ -227,10 +403,45 @@ function getWebviewContent(): string {
 
 			});
 
-		window.addEventListener("message", event => {
-			document.getElementById("code").textContent =
-				event.data.code;
-		});
+		window.addEventListener(
+			"message",
+			event => {
+
+				const msg = event.data;
+
+				//------------
+				// Whole file
+				//------------
+
+				if(msg.type === "codeUpdate"){
+
+					document
+						.getElementById("code")
+						.textContent =
+							msg.code;
+
+				}
+
+				//---------------
+				// Current scope
+				//----------------
+
+				if(msg.type === "scopeUpdate"){
+
+					document
+						.getElementById("scopeHeader")
+						.textContent =
+							msg.header;
+
+					document
+						.getElementById("scope")
+						.textContent =
+							msg.scope;
+
+				}
+
+			}
+		);
 	</script>
 	`;
 }
